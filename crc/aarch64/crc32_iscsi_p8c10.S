@@ -1,4 +1,4 @@
-    .arch armv8.5-a+crc+sha3+sve2-aes
+.arch armv8.5-a+crc+sha3+sve2-aes
     .file "crc32_iscsi_p8c10.S"
     .text
     .align 4
@@ -229,19 +229,6 @@ crc32_iscsi_fusion_p8_c10_asm:
     crc32cx crc4, crc4, data3
     crc32cx crc5, crc5, data5
 
-    /*
-     *[Key: scalar-vector hybridization] Interleave crc32cx with pmullt/pmullb instructions,
-     *and insert as many scalar calculations as possible between slower vector calculations.
-     */
-    pmullt  z17.q, z0.d, z16.d
-    pmullb  z0.q,  z0.d, z16.d
-    pmullt  z18.q, z1.d, z16.d
-    pmullb  z1.q,  z1.d, z16.d
-    pmullt  z19.q, z2.d, z16.d
-    pmullb  z2.q,  z2.d, z16.d
-    pmullt  z20.q, z3.d, z16.d
-    pmullb  z3.q,  z3.d, z16.d
-
     ldp data0, data1, [buffer6]
     ldp data2, data3, [buffer7]
     ldp data4, data5, [buffer8]
@@ -257,23 +244,42 @@ crc32_iscsi_fusion_p8_c10_asm:
     crc32cx crc9, crc9, data0
     crc32cx crc9, crc9, data1
 
-    pmullt  z21.q, z4.d, z16.d
-    pmullb  z4.q,  z4.d, z16.d
-    pmullt  z22.q, z5.d, z16.d
-    pmullb  z5.q,  z5.d, z16.d
-    pmullt  z23.q, z6.d, z16.d
-    pmullb  z6.q,  z6.d, z16.d
-    pmullt  z24.q, z7.d, z16.d
-    pmullb  z7.q,  z7.d, z16.d
-
-    ld1d    z8.d, p0/z, [bufferN] 
-    ld1d    z9.d, p0/z, [bufferN, #1, mul VL]  
+    // Schedule the eight vector streams as one block per operation.
+    ld1d    z8.d, p0/z, [bufferN]
+    ld1d    z9.d, p0/z, [bufferN, #1, mul VL]
     ld1d    z10.d, p0/z, [bufferN, #2, mul VL]
     ld1d    z11.d, p0/z, [bufferN, #3, mul VL]
     ld1d    z12.d, p0/z, [bufferN, #4, mul VL]
     ld1d    z13.d, p0/z, [bufferN, #5, mul VL]
     ld1d    z14.d, p0/z, [bufferN, #6, mul VL]
     ld1d    z15.d, p0/z, [bufferN, #7, mul VL]
+
+    pmullt  z17.q, z0.d, z16.d
+    pmullt  z18.q, z1.d, z16.d
+    pmullt  z19.q, z2.d, z16.d
+    pmullt  z20.q, z3.d, z16.d
+    pmullt  z21.q, z4.d, z16.d
+    pmullt  z22.q, z5.d, z16.d
+    pmullt  z23.q, z6.d, z16.d
+    pmullt  z24.q, z7.d, z16.d
+
+    pmullb  z0.q,  z0.d, z16.d
+    pmullb  z1.q,  z1.d, z16.d
+    pmullb  z2.q,  z2.d, z16.d
+    pmullb  z3.q,  z3.d, z16.d
+    pmullb  z4.q,  z4.d, z16.d
+    pmullb  z5.q,  z5.d, z16.d
+    pmullb  z6.q,  z6.d, z16.d
+    pmullb  z7.q,  z7.d, z16.d
+
+    eor3    z0.d, z0.d, z17.d, z8.d
+    eor3    z1.d, z1.d, z18.d, z9.d
+    eor3    z2.d, z2.d, z19.d, z10.d
+    eor3    z3.d, z3.d, z20.d, z11.d
+    eor3    z4.d, z4.d, z21.d, z12.d
+    eor3    z5.d, z5.d, z22.d, z13.d
+    eor3    z6.d, z6.d, z23.d, z14.d
+    eor3    z7.d, z7.d, z24.d, z15.d
 
     add     bufferN, bufferN, pmull_blk_size
 
@@ -289,16 +295,6 @@ crc32_iscsi_fusion_p8_c10_asm:
     add     buffer9, buffer9, #16
 
     sub     len, len, blk_size
-
-    eor3    z0.d, z0.d, z17.d, z8.d
-    eor3    z1.d, z1.d, z18.d, z9.d
-    eor3    z2.d, z2.d, z19.d, z10.d
-    eor3    z3.d, z3.d, z20.d, z11.d
-
-    eor3    z4.d, z4.d, z21.d, z12.d
-    eor3    z5.d, z5.d, z22.d, z13.d
-    eor3    z6.d, z6.d, z23.d, z14.d
-    eor3    z7.d, z7.d, z24.d, z15.d
 
     b .Lloop_main
 .Lvector_processing_part_fold:
@@ -676,7 +672,3 @@ crc32_iscsi_fusion_p8_c10_asm:
 .Lp128:
     .quad   0x00000000f20c0dfe  // x^159 mod P_crc32c(x) = 0xf20c0dfe
     .quad   0x00000000493c7d27  // x^95 mod P_crc32c(x) = 0x493c7d27
-
-
-
-
