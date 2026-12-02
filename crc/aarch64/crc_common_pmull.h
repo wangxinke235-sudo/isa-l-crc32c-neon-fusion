@@ -159,11 +159,13 @@
 	add	x_buf_end, x_buf_iter, x_tmp
 
 	mov	x_tmp, p4_low_b0
-	movk	x_tmp, p4_low_b1, lsl 16
+	//movk	x_tmp, p4_low_b1, lsl 16
+	movk    x_tmp,  #p4_low_b1,  lsl #16
 	fmov	d_p4_low, x_tmp
 
 	mov	x_tmp2, p4_high_b0
-	movk	x_tmp2, p4_high_b1, lsl 16
+	//movk	x_tmp2, p4_high_b1, lsl 16
+	movk    x_tmp2, #p4_high_b1, lsl #16
 	fmov	d_p4_high, x_tmp2
 .endm
 
@@ -183,39 +185,64 @@
 	fmov	d_p4_high, x_tmp2
 .endm
 
-.macro crc_refl_loop
-	.align 3
+.macro crc_refl_loop pmull_eor_fusion=0
+    .align 3
 .clmul_loop:
-	// interleave ldr and pmull(2) for arch which can only issue quadword load every
-	// other cycle (i.e. A55)
-	ldr	q_y0, [x_buf_iter]
-	pmull2	v_x0_high.1q, v_x0.2d, v_p4.2d
-	ldr	q_y1, [x_buf_iter, 16]
-	pmull2	v_x1_high.1q, v_x1.2d, v_p4.2d
-	ldr	q_y2, [x_buf_iter, 32]
-	pmull2	v_x2_high.1q, v_x2.2d, v_p4.2d
-	ldr	q_y3, [x_buf_iter, 48]
-	pmull2	v_x3_high.1q, v_x3.2d, v_p4.2d
+    // 每轮读入 64 字节，分成 4 路，每路 16 字节。
+    // 每路先从旧状态取高 64 位做 PMULL2，乘积存入独立的临时寄存器。
+    // 后面的 PMULL 会覆盖 v_x0 到 v_x3，所以高半乘法要先完成读取。
+    ldr     q_y0, [x_buf_iter]
+    pmull2  v_x0_high.1q, v_x0.2d, v_p4.2d
+    ldr     q_y1, [x_buf_iter, 16]
+    pmull2  v_x1_high.1q, v_x1.2d, v_p4.2d
+    ldr     q_y2, [x_buf_iter, 32]
+    pmull2  v_x2_high.1q, v_x2.2d, v_p4.2d
+    ldr     q_y3, [x_buf_iter, 48]
+    pmull2  v_x3_high.1q, v_x3.2d, v_p4.2d
 
-	pmull	v_x0.1q, v_x0.1d, v_p4.1d
-	add	x_buf_iter, x_buf_iter, 64
-	pmull	v_x1.1q, v_x1.1d, v_p4.1d
-	cmp	x_buf_iter, x_buf_end
-	pmull	v_x2.1q, v_x2.1d, v_p4.1d
-	pmull	v_x3.1q, v_x3.1d, v_p4.1d
+    .if \pmull_eor_fusion
+    // 融合版。每条 PMULL 后紧跟同一路的 EOR。
+    // 以第 0 路为例，PMULL 写 v_x0，EOR 读 v_x0 并写回 v_x0。
+    pmull   v_x0.1q, v_x0.1d, v_p4.1d
+    eor     v_x0.16b, v_x0_high.16b, v_x0.16b
+    add     x_buf_iter, x_buf_iter, 64
 
-	eor	v_x0.16b, v_x0_high.16b, v_x0.16b
-	eor	v_x0.16b, v_x0.16b, v_y0.16b
+    pmull   v_x1.1q, v_x1.1d, v_p4.1d
+    eor     v_x1.16b, v_x1_high.16b, v_x1.16b
+    cmp     x_buf_iter, x_buf_end
 
-	eor	v_x1.16b, v_x1_high.16b, v_x1.16b
-	eor	v_x1.16b, v_x1.16b, v_y1.16b
+    pmull   v_x2.1q, v_x2.1d, v_p4.1d
+    eor     v_x2.16b, v_x2_high.16b, v_x2.16b
+    pmull   v_x3.1q, v_x3.1d, v_p4.1d
+    eor     v_x3.16b, v_x3_high.16b, v_x3.16b
 
-	eor	v_x2.16b, v_x2_high.16b, v_x2.16b
-	eor	v_x2.16b, v_x2.16b, v_y2.16b
+    // 将新加载的 16 字节异或到各路状态，完成本轮折叠。
+    eor     v_x0.16b, v_x0.16b, v_y0.16b
+    eor     v_x1.16b, v_x1.16b, v_y1.16b
+    eor     v_x2.16b, v_x2.16b, v_y2.16b
+    eor     v_x3.16b, v_x3.16b, v_y3.16b
 
-	eor	v_x3.16b, v_x3_high.16b, v_x3.16b
-	eor	v_x3.16b, v_x3.16b, v_y3.16b
-	bne	.clmul_loop
+    .else
+    // 原版。沿用 ISA-L 的原始顺序，先算四路低半乘积，再逐路异或。
+    pmull   v_x0.1q, v_x0.1d, v_p4.1d
+    add     x_buf_iter, x_buf_iter, 64
+    pmull   v_x1.1q, v_x1.1d, v_p4.1d
+    cmp     x_buf_iter, x_buf_end
+    pmull   v_x2.1q, v_x2.1d, v_p4.1d
+    pmull   v_x3.1q, v_x3.1d, v_p4.1d
+
+    eor     v_x0.16b, v_x0_high.16b, v_x0.16b
+    eor     v_x0.16b, v_x0.16b, v_y0.16b
+    eor     v_x1.16b, v_x1_high.16b, v_x1.16b
+    eor     v_x1.16b, v_x1.16b, v_y1.16b
+    eor     v_x2.16b, v_x2_high.16b, v_x2.16b
+    eor     v_x2.16b, v_x2.16b, v_y2.16b
+    eor     v_x3.16b, v_x3_high.16b, v_x3.16b
+    eor     v_x3.16b, v_x3.16b, v_y3.16b
+    .endif
+
+    // 根据 cmp 的结果决定是否继续处理下一个 64 字节块。
+    bne     .clmul_loop
 .endm
 
 .macro crc_norm_loop
@@ -258,11 +285,13 @@
 
 .macro crc32_fold_512b_to_128b
 	mov	x_tmp, p1_low_b0
-	movk	x_tmp, p1_low_b1, lsl 16
+	//movk	x_tmp, p1_low_b1, lsl 16
+	movk    x_tmp,  #p1_low_b1,  lsl #16
 	fmov	d_p1_low, x_tmp
 
 	mov	x_tmp2, p1_high_b0
-	movk	x_tmp2, p1_high_b1, lsl 16
+	//movk	x_tmp2, p1_high_b1, lsl 16
+	movk    x_tmp2, #p1_high_b1, lsl #16
 	fmov	d_p1_high, x_tmp2
 
 	pmull2	v_tmp_high.1q, v_x0.2d, v_p1.2d

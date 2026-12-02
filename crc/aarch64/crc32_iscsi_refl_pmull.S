@@ -31,7 +31,13 @@
 #include "crc32_iscsi_refl_pmull.h"
 #include "crc32_refl_common_pmull.h"
 
-crc32_refl_func crc32_iscsi_refl_pmull_internal
+// 0 生成原始顺序，1 生成 PMULL/EOR 相邻的顺序。
+// 编译时可用 -D 覆盖默认值。汇编器只展开对应的分支。
+#ifndef ISAL_CRC32C_NEON_PMULL_EOR_FUSION
+#define ISAL_CRC32C_NEON_PMULL_EOR_FUSION 0
+#endif
+
+crc32_refl_func crc32_iscsi_refl_pmull_internal, ISAL_CRC32C_NEON_PMULL_EOR_FUSION
 
 	.arch armv8-a+crc+crypto
 	.text

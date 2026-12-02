@@ -29,7 +29,7 @@
 
 #include "crc_common_pmull.h"
 
-.macro crc32_refl_func name:req
+.macro crc32_refl_func name:req, pmull_eor_fusion=0
 	.arch armv8-a+crypto
 	.text
 	.align	3
@@ -88,7 +88,8 @@ cdecl(\name\()):
 
 // 1024bit --> 512bit loop
 // merge x0, x1, x2, x3, y0, y1, y2, y3 => x0, x1, x2, x3 (uint64x2_t)
-	crc_refl_loop
+	// 将入口选定的原版/融合版顺序传给 64 字节折叠循环。
+    crc_refl_loop \pmull_eor_fusion
 
 .clmul_loop_end:
 // folding 512bit --> 128bit
@@ -96,7 +97,8 @@ cdecl(\name\()):
 
 // folding 128bit --> 64bit
 	mov	x_tmp, p0_low_b0
-	movk	x_tmp, p0_low_b1, lsl 16
+	//movk	x_tmp, p0_low_b1, lsl 16
+	movk    x_tmp, #p0_low_b1, lsl #16
 	fmov	d_p0_low2, x_tmp
 
 	mov d_tmp_high, v_x3.d[1]
@@ -111,13 +113,17 @@ cdecl(\name\()):
 
 // barrett reduction
 	mov	x_tmp2, br_high_b0
-	movk	x_tmp2, br_high_b1, lsl 16
-	movk	x_tmp2, br_high_b2, lsl 32
+	//movk	x_tmp2, br_high_b1, lsl 16
+	//movk	x_tmp2, br_high_b2, lsl 32
+	movk    x_tmp2, #br_high_b1, lsl #16
+	movk    x_tmp2, #br_high_b2, lsl #32
 	fmov	d_br_high, x_tmp2
 
 	mov	x_tmp, br_low_b0
-	movk	x_tmp, br_low_b1, lsl 16
-	movk	x_tmp, br_low_b2, lsl 32
+	//movk	x_tmp, br_low_b1, lsl 16
+	//movk	x_tmp, br_low_b2, lsl 32
+	movk    x_tmp,  #br_low_b1,  lsl #16
+	movk    x_tmp,  #br_low_b2,  lsl #32
 	fmov	d_br_low, x_tmp
 
 	eor	v_tmp_high.16b, v_tmp_high.16b, v_x3.16b
