@@ -49,6 +49,7 @@ lsrc_aarch64 += \
 #CRC32/CRC32C for micro-architecture
 lsrc_aarch64 += \
 	crc/aarch64/crc32_iscsi_refl_pmull.S \
+	crc/aarch64/crc32_iscsi_neon_eor3.S \
 	crc/aarch64/crc32_gzip_refl_pmull.S \
 	crc/aarch64/crc32_iscsi_3crc_fold.S \
 	crc/aarch64/crc32_iscsi_sve2.S \
