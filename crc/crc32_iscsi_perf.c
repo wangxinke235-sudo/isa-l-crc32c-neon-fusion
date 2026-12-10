@@ -72,7 +72,23 @@ main(int argc, char *argv[])
         fflush(0);
 
         memset(buf, 0, TEST_LEN);
-        BENCHMARK(&start, BENCHMARK_TIME, crc = crc32_iscsi(buf, TEST_LEN, TEST_SEED));
+        #if defined(CRC32C_FIXED_ITERS) && CRC32C_FIXED_ITERS > 0
+                start.iterations = CRC32C_FIXED_ITERS;
+                perf_start(&start);
+
+                for (long long i = 0; i < start.iterations; ++i) {
+                        crc = crc32_iscsi(buf, TEST_LEN, TEST_SEED);
+                }
+
+                perf_stop(&start);
+        #else
+                BENCHMARK(&start, BENCHMARK_TIME,
+                          crc = crc32_iscsi(buf, TEST_LEN, TEST_SEED));
+        #endif
+
+                printf("iterations=%lld bytes=%llu\n",
+                      start.iterations,
+                      (unsigned long long) start.iterations * TEST_LEN);
         printf("crc32_iscsi" TEST_TYPE_STR ": ");
         perf_print(start, (long long) TEST_LEN);
 
